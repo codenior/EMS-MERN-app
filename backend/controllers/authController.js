@@ -1,8 +1,8 @@
-import User from '../models/userModel.js';
+import User from '../models/User.js';
 import bcrypt from 'bcryptjs';
-import Employee from '../models/employee.js';
+import employee from '../models/Employee.js';
 import jwt from 'jsonwebtoken';
-
+import { sendOtpEmail} from '../config/brevo.js';
 // to signup an admin user
 export const signupAdmin = async (req, res) => {
     try {
@@ -15,7 +15,7 @@ export const signupAdmin = async (req, res) => {
         }
 
         // to hash pasword
-        const hashedPassword = await bcrypt.hash(password, 10);
+        const hashedPassword = await bcrypt.hash(password, 8);
         // to generate  6 digit otp
         const otp = Math.floor(100000 + Math.random() * 900000).toString();
         const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // OTP expires in 10 minutes
@@ -118,9 +118,73 @@ export const resendOtp = async (req, res) => {
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
+         if (user.isverified) {
+            return res.status(400).json({ message: 'User is already verified' });
+        }
+        // to generate  6 digit otp
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // OTP expires in 10 minutes
+
+        user.verificationOtp = otp;
+        user.verificationOtpExpires = otpExpires;
+        await user.save();
+        sendOtpEmail(email, otp, user.name).catch(err => console.error('Error sending OTP email:', err));
+        res.status(200).json({ message: 'OTP resent successfully. Please check your email.' });
 
     } catch (error) {
         console.error(error);
-        res.status(500).json({ message: 'Server error' });
+        res.status(500).json({ message: 'resendOtp: Server error' });
+    }
+}
+
+export const forgetPassword = async (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email) {
+            return res.status(400).json({ message: 'Email is required' });
+        }
+        const user = await User.findOne({ email });
+        if (!user) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+        // to generate  6 digit otp
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // OTP expires in 10 minutes
+        user.resetPasswordOtp = otp;
+        user.resetPasswordOtpExpires = otpExpires;
+        await user.save();
+        sendResetPasswordEmail(email, otp, user.name).catch(err => console.error('Error sending reset password email:', err));
+        res.status(200).json({ message: 'Reset password OTP sent successfully. Please check your email.' });
+    } catch (error) {
+        console.error("Error in forgetPassword:", error);
+        res.status(500).json({ message: 'forgetPassword: Server error' });
+    }
+}
+
+export const resetPassword = async (req, res) => {
+    try {
+        const { email, otp, newPassword } = req.body;
+        if (!email || !otp || !newPassword) {
+            return res.status(400).json({ message: 'Email, OTP and new password are required' });
+        }
+        const user = await User.findOne({ email });
+        if (!user) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+        if (user.resetPasswordOtp !== otp) {
+            return res.status(400).json({ message: 'Invalid OTP' });
+        }
+        if (new Date() > user.resetPasswordOtpExpires) {
+            return res.status(400).json({ message: 'OTP has expired' });
+        }
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+        user.password = hashedPassword;
+        user.resetPasswordOtp = null;
+        user.resetPasswordOtpExpires = null;
+        await user.save();
+        res.status(200).json({ message: 'Password reset successfully' });
+    } catch (error) {
+        console.error("Error in resetPassword:", error);
+        res.status(500).json({ message: 'resetPassword: Server error' });
     }
 }

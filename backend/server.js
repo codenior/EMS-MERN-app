@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express'
 import 'dotenv/config'
+import authRouter from './routes/authRoutes.js';
 
 import connectDB from './config/db.js';
 
@@ -16,6 +17,7 @@ app.use(express.urlencoded({ extended: true }))
 // DB
 connectDB();
 // Route
+app.use('/api/auth', authRouter);
 
 app.get('/', (req, res) => {
     res.send('Hello World!')
